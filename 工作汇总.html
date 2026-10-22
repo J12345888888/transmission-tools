@@ -149,7 +149,6 @@ body.embedded .top { display:none; }
 <body>
 <script>if(window.self!==window.top)document.body.classList.add("embedded");</script>
 
-
 <div class="top">
   <h1>⚡ 输电运检每日工作汇总</h1>
 </div>
@@ -157,32 +156,26 @@ body.embedded .top { display:none; }
 <div class="wrap">
 
 <div class="card">
+  <div class="fg">
+    <label class="fl">汇总日期</label>
+    <input type="date" class="fi" id="date" onchange="onDateChange()">
+  </div>
   <div class="row">
-    <div class="fg" style="flex:1.4;">
-      <label class="fl">汇总日期</label>
-      <input type="date" class="fi" id="date" onchange="onDateChange()">
-    </div>
-    <div class="fg">
+    <div class="fg" style="flex:1;min-width:0;">
       <label class="fl">运维计划数</label>
-      <select class="fi" id="ywCount">
-        <option value="0">0</option><option value="1">1</option><option value="2">2</option><option value="3">3</option>
-        <option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option>
-        <option value="8">8</option><option value="9">9</option><option value="10">10</option><option value="11">11</option>
-        <option value="12">12</option><option value="13">13</option><option value="14">14</option><option value="15">15</option>
-        <option value="16">16</option><option value="17">17</option><option value="18">18</option><option value="19">19</option>
-        <option value="20">20</option>
-      </select>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button type="button" class="btn btn3" style="flex:0 0 40px;padding:8px 0;" onclick="stepCount('ywCount',-1)">−</button>
+        <input type="text" class="fi" id="ywCount" value="0" readonly style="flex:1;min-width:0;text-align:center;padding:8px 0;">
+        <button type="button" class="btn btn3" style="flex:0 0 40px;padding:8px 0;" onclick="stepCount('ywCount',1)">+</button>
+      </div>
     </div>
-    <div class="fg">
+    <div class="fg" style="flex:1;min-width:0;">
       <label class="fl">检修计划数</label>
-      <select class="fi" id="jxCount">
-        <option value="0">0</option><option value="1">1</option><option value="2">2</option><option value="3">3</option>
-        <option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option>
-        <option value="8">8</option><option value="9">9</option><option value="10">10</option><option value="11">11</option>
-        <option value="12">12</option><option value="13">13</option><option value="14">14</option><option value="15">15</option>
-        <option value="16">16</option><option value="17">17</option><option value="18">18</option><option value="19">19</option>
-        <option value="20">20</option>
-      </select>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button type="button" class="btn btn3" style="flex:0 0 40px;padding:8px 0;" onclick="stepCount('jxCount',-1)">−</button>
+        <input type="text" class="fi" id="jxCount" value="0" readonly style="flex:1;min-width:0;text-align:center;padding:8px 0;">
+        <button type="button" class="btn btn3" style="flex:0 0 40px;padding:8px 0;" onclick="stepCount('jxCount',1)">+</button>
+      </div>
     </div>
   </div>
 </div>
@@ -565,6 +558,7 @@ function readClipboard() {
     var v = (t || '').trim();
     if (!v) { toast('剪贴板没有文本内容'); return; }
     target.value = v;
+    manualCounts = false;
     target.dispatchEvent(new Event('input', { bubbles: true }));
     toast('已自动填入剪贴板内容');
   }
@@ -611,6 +605,7 @@ function fallbackClipboard(target) {
     var v = text.trim();
     if (!v) { toast('未获取到文本内容'); return; }
     target.value = v;
+    manualCounts = false;
     target.dispatchEvent(new Event('input', { bubbles: true }));
     toast('已自动填入剪贴板内容');
   }
@@ -647,8 +642,9 @@ function detectUnit(text) {
   return null;
 }
 
-function detectCounts(text) {
+function detectCounts(text, unit) {
   var yw = 0, jx = 0, secType = null;
+  var forceJx = (unit === '多能公司');
   var lines = text.split(/[\n\r]+/);
   for (var i = 0; i < lines.length; i++) {
     var ln = lines[i].trim();
@@ -661,7 +657,8 @@ function detectCounts(text) {
     if (!im) continue;
     var body = ln.slice(im[0].length);
     var t = secType;
-    if (!t) t = (/检修/.test(body) || JX_RE.test(body)) ? 'jx' : 'yw';
+    if (forceJx) t = 'jx';
+    else if (!t) t = (/检修/.test(body) || JX_RE.test(body)) ? 'jx' : 'yw';
     if (t === 'jx') jx++; else yw++;
   }
   return { yw: yw, jx: jx };
@@ -693,7 +690,7 @@ function autoFillFromText() {
     editingId = entry.id;
   }
 
-  var c = detectCounts(text);
+  var c = detectCounts(text, unit);
   if (!manualCounts) {
     document.getElementById('ywCount').value = c.yw;
     document.getElementById('jxCount').value = c.jx;
@@ -730,6 +727,22 @@ document.getElementById('jxCount').addEventListener('change', function() {
     if (entry) { entry.jxCount = parseInt(this.value) || 0; entry.ts = Date.now(); save(); render(); }
   }
 });
+
+function stepCount(id, delta) {
+  var el = document.getElementById(id);
+  if (!el) return;
+  var v = parseInt(el.value) || 0;
+  v = Math.max(0, Math.min(20, v + delta));
+  el.value = v;
+  manualCounts = true;
+  if (editingId) {
+    var entry = entries.find(e => e.id === editingId);
+    if (entry) {
+      if (id === 'ywCount') entry.ywCount = v; else entry.jxCount = v;
+      entry.ts = Date.now(); save(); render(); updateLive();
+    }
+  }
+}
 
 
 
@@ -803,6 +816,7 @@ function simpleJoinItems(text) {
 
   
 
+  t = t.replace(/[＃﹟♯]/g, '#');
   t = t.replace(/#(?=[^\s])/g, '# ');
 
   
@@ -1320,6 +1334,7 @@ function autoFixText(text) {
 
   
 
+  t = t.replace(/[＃﹟♯]/g, '#');
   t = t.replace(/#(?=[^\s])/g, '# ');
 
   
