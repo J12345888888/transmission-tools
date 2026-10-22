@@ -1,4 +1,4 @@
-const CACHE = 'sdhz-v2';
+const CACHE = 'sdhz-v3';
 const ASSETS = ['index.html', '工作汇总.html', '周总结.html', 'icon.png', 'manifest.webmanifest', 'sw.js'];
 
 self.addEventListener('install', (e) => {
