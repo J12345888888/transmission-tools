@@ -132,7 +132,7 @@ function buildRows(rounds){
       if(!g){ g = {tower:pt.tower, ph:f.ph, zi:f.zi, bu:f.bu, labels:[], cells:rounds.map(()=>null)}; groups.push(g); }
       if(f.zi && !g.zi) g.zi = f.zi;
       if(!g.labels.includes(pt.label)) g.labels.push(pt.label);
-      g.cells[ci] = {temp:pt.temp, note:pt.note||''};
+      g.cells[ci] = {temp:pt.temp, note:pt.note||'', time:pt.time||''};
     }
   }
   return groups.map(g=>({tower:g.tower, ph:g.ph, zi:g.zi, bu:g.bu,
@@ -219,7 +219,7 @@ function renderTable(){
   rows.forEach((row,i)=>{
     h += `<tr><td>${i+1}</td><td class="left" style="cursor:pointer" onclick="editLabel('${row.key}')">${rowLabel(row)}</td>`;
     row.cells.forEach((c,ci)=>{
-      const tm = (c && c.temp!=='' && c.temp!=null) ? ((rounds[ci]||{}).time||'') : '';
+      const tm = c ? (c.time || ((c.temp!=='' && c.temp!=null) ? ((rounds[ci]||{}).time||'') : '')) : '';
       h += `<td>${c?c.temp:''}</td><td>${tm}</td>`;
     });
     h += '</tr>';
@@ -249,11 +249,12 @@ function renderRounds(){
       <label class="f">测温杆号<input class="w8" value="${r.towers||''}" onchange="setR('${r.id}','towers',this.value)"></label>
       <label class="f">测量人员<input class="w8" value="${r.personnel||''}" onchange="setR('${r.id}','personnel',this.value)"></label>
     </div>
-    <table class="points"><tr><th style="width:50px">塔号</th><th>部位</th><th style="width:70px">温度(℃)</th><th style="width:150px">备注</th><th style="width:34px"></th></tr>
+    <table class="points"><tr><th style="width:50px">塔号</th><th>部位</th><th style="width:70px">温度(℃)</th><th style="width:70px">时间</th><th style="width:130px">备注</th><th style="width:34px"></th></tr>
     ${r.points.map((p,pi)=>`<tr>
       <td><input value="${p.tower}" onchange="setP('${r.id}',${pi},'tower',this.value)"></td>
       <td><input value="${p.label}" onchange="setP('${r.id}',${pi},'label',this.value)"></td>
       <td><input value="${p.temp}" onchange="setP('${r.id}',${pi},'temp',this.value)"></td>
+      <td><input value="${p.time||''}" placeholder="用本轮" onchange="setP('${r.id}',${pi},'time',this.value)"></td>
       <td><input value="${p.note||''}" onchange="setP('${r.id}',${pi},'note',this.value)"></td>
       <td><button class="btn small" onclick="delP('${r.id}',${pi})">✕</button></td>
     </tr>`).join('')}
@@ -319,7 +320,7 @@ function makeXlsxBytes(){
   rows.forEach((row,i)=>{
     const cells = [String(i+1), rowLabel(row)];
     row.cells.forEach((c,ci)=>{
-      const tm = (c && c.temp!=='' && c.temp!=null) ? (rounds[ci].time||'') : '';
+      const tm = c ? (c.time || ((c.temp!=='' && c.temp!=null) ? (rounds[ci].time||'') : '')) : '';
       cells.push(c && c.temp!=='' && c.temp!=null && !isNaN(Number(c.temp)) ? Number(c.temp) : (c?c.temp:null));
       cells.push(tm || null);
     });
@@ -329,9 +330,12 @@ function makeXlsxBytes(){
   merges.push('A'+lastRow+':B'+lastRow);
   rounds.forEach((r,ci)=>merges.push(colLetter(3+2*ci)+lastRow+':'+colLetter(4+2*ci)+lastRow));
   rowsDef.push(['测量人员', null, ...rounds.flatMap(r=>[r.personnel||null, null])]);
+  const HTS = [30, null, 27]; // 标题/日期行(用默认行高)/表头行，与模板一致；数据行 32
   let sd = '';
   rowsDef.forEach((cells,ri)=>{
-    sd += `<row r="${ri+1}">`;
+    const isDefault = ri === 1;
+    const ht = isDefault ? null : (ri < HTS.length ? HTS[ri] : 32);
+    sd += `<row r="${ri+1}"` + (isDefault ? '' : ` ht="${ht}" customHeight="1"`) + '>';
     for(let ci=0; ci<ncol; ci++){
       const v = cells[ci];
       const ref = colLetter(ci+1)+(ri+1);
@@ -346,7 +350,7 @@ function makeXlsxBytes(){
   const colTags = [`<col min="1" max="1" width="6" customWidth="1"/>`, `<col min="2" max="2" width="38.5" customWidth="1"/>`];
   for(let i=0;i<rounds.length;i++){ colTags.push(`<col min="${colIdx}" max="${colIdx}" width="12" customWidth="1"/>`); colTags.push(`<col min="${colIdx+1}" max="${colIdx+1}" width="10" customWidth="1"/>`); colIdx += 2; }
   const colsXml = '<cols>' + colTags.join('') + '</cols>';
-  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${colsXml}<sheetData>${sd}</sheetData><mergeCells count="${merges.length}">${merges.map(x=>`<mergeCell ref="${x}"/>`).join('')}</mergeCells></worksheet>`;
+  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetFormatPr defaultRowHeight="13.5"/>${colsXml}<sheetData>${sd}</sheetData><mergeCells count="${merges.length}">${merges.map(x=>`<mergeCell ref="${x}"/>`).join('')}</mergeCells></worksheet>`;
   const styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="3"><font><sz val="11"/><name val="宋体"/></font><font><b/><sz val="11"/><name val="宋体"/></font><font><b/><sz val="14"/><name val="宋体"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="2"><border/><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
   const files = [
     ['[Content_Types].xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'],
