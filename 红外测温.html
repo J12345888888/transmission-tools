@@ -23,7 +23,10 @@ input.w4{width:64px}input.w8{width:110px}
 textarea{width:100%;min-height:110px;resize:vertical}
 table{border-collapse:collapse;width:100%;background:#fff}
 th,td{border:1px solid #999;padding:4px 5px;font-size:12px;text-align:center;vertical-align:middle}
-th{background:var(--head)}
+th{background:var(--head);white-space:nowrap;font-size:11px;padding:3px 4px;line-height:1.25}
+td{line-height:1.3}
+#mainTable td,#mainTable th{white-space:nowrap}
+#mainTable td.left{white-space:normal}
 td.left{text-align:left;min-width:160px}
 .tblwrap{overflow-x:auto}
 details{font-size:12px;margin-top:6px}
@@ -85,14 +88,16 @@ function parseRound(text){
     const rest = t.slice(re.lastIndex);
     const nx = rest.match(/[1-9]\d*\s*[#号]\s*[上下]/);
     const after = rest.slice(0, nx ? nx.index : 40);
+    const before = t.slice(Math.max(0, m.index-8), m.index);
     const nm = after.match(/(?:较[^，。;；]{0,10}?(?:比较)?)?(升高|降低|下降|上升)[^0-9。;；]{0,6}?(\d+(?:\.\d+)?)\s*度/);
     if(nm) pt.note = nm[1] + nm[2] + '度';
+    if(/新发现/.test(before)) pt.note = (pt.note?pt.note+'；':'') + '新发现';
     if(/未发热/.test(after)) pt.note = (pt.note?pt.note+'；':'') + '上午未发热';
     if(/一般缺陷/.test(after)) pt.note = (pt.note?pt.note+'；':'') + '一般缺陷';
     if(/监视运行/.test(after)) pt.note = (pt.note?pt.note+'；':'') + '监视运行';
     r.points.push(pt);
   }
-  m = t.match(/测量人员\s*[：:]?\s*([^。<\n]{2,40})/);
+  m = t.match(/(?:测量|检测|测温|巡视检测|巡视)人员\s*[：:]?\s*([^。<\n]{2,40})/);
   if(m) r.personnel = m[1].trim().replace(/[。,，]+$/,'');
   return r;
 }
@@ -327,13 +332,14 @@ function makeXlsxBytes(){
   let sd = '';
   rowsDef.forEach((cells,ri)=>{
     sd += `<row r="${ri+1}">`;
-    cells.forEach((v,ci)=>{
-      if(v===null||v===undefined||v==='') return;
+    for(let ci=0; ci<ncol; ci++){
+      const v = cells[ci];
       const ref = colLetter(ci+1)+(ri+1);
       const s = ri===0 ? ' s="3"' : (ri<=2 ? ' s="2"' : ' s="1"');
+      if(v===null||v===undefined||v===''){ if(ri>0) sd += `<c r="${ref}"${s}/>`; continue; }
       if(typeof v==='number') sd += `<c r="${ref}"${s}><v>${v}</v></c>`;
       else sd += `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is></c>`;
-    });
+    }
     sd += '</row>';
   });
   let colIdx = 3;
