@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>红外测温记录</title>
+<style>
+:root{--line:#c9c9c9;--head:#f2f2f2;--red:#c0392b;--bg:#f5f6f8}
+*{box-sizing:border-box}
+body{font-family:"Microsoft YaHei",system-ui,sans-serif;margin:0;background:var(--bg);color:#222}
+header{position:sticky;top:0;background:#1f3a5f;color:#fff;padding:10px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;z-index:5}
+header h1{font-size:17px;margin:0;flex:1;min-width:200px}
+.btn{border:0;border-radius:6px;padding:7px 12px;cursor:pointer;font-size:13px;background:#e8ecf2}
+.btn.primary{background:var(--red);color:#fff}
+.btn.small{padding:3px 8px;font-size:12px}
+main{padding:14px;max-width:1200px;margin:0 auto}
+.card{background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin-bottom:14px}
+.card h3{margin:2px 0 8px;font-size:15px;display:flex;align-items:center;gap:8px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px;align-items:center}
+label.f{display:flex;align-items:center;gap:4px;font-size:13px}
+input,textarea,select{font:inherit;padding:4px 7px;border:1px solid var(--line);border-radius:5px;background:#fff}
+input.w4{width:70px}input.w8{width:130px}
+textarea{width:100%;min-height:120px;resize:vertical}
+table{border-collapse:collapse;width:100%;background:#fff}
+th,td{border:1px solid #999;padding:5px 7px;font-size:13px;text-align:center;vertical-align:middle}
+th{background:var(--head)}
+td.left{text-align:left;min-width:200px}
+.tblwrap{overflow-x:auto}
+details{font-size:12px;margin-top:6px}
+summary{cursor:pointer;color:#666}
+.points td{padding:3px 4px}
+.points input{width:100%;min-width:60px;border:1px dashed transparent;background:transparent;text-align:center}
+.points input:focus{border-color:#4a90d9;background:#fff}
+.hint{font-size:12px;color:#777}
+</style>
+</head>
+<body>
+<header>
+  <h1>🌡 220kV玄甘线 红外测温记录</h1>
+  <button class="btn" onclick="showAdd()">➕ 添加记录</button>
+  <button class="btn" onclick="copyTSV()">📋 复制表格（粘贴进Excel）</button>
+  <button class="btn" onclick="exportXlsx()">💾 导出Excel文件</button>
+  <button class="btn small" onclick="backup()">备份</button>
+  <button class="btn small" onclick="document.getElementById('restoreFile').click()">恢复</button>
+  <input type="file" id="restoreFile" accept=".json" style="display:none" onchange="restore(this)">
+</header>
+<main>
+  <div class="card" id="addCard" style="display:none">
+    <h3>粘贴测温情况 <span class="hint">整段粘贴即可，自动识别日期/时间/塔号/温度/人员，识别后可逐项修改</span></h3>
+    <textarea id="rawInput" placeholder="例如：2026.12.8 下午15时30完成220kV玄甘线红外测温……测量人员：李建军"></textarea>
+    <div class="row"><button class="btn primary" onclick="parseAndAdd()">解析并添加</button><button class="btn" onclick="hideAdd()">取消</button></div>
+  </div>
+
+  <div class="card">
+    <h3>跟踪总表 <span class="hint">单元格可直接点击修改</span></h3>
+    <div class="tblwrap"><table id="mainTable"></table></div>
+    <div class="hint" style="margin-top:6px">数据保存在本浏览器（localStorage），换浏览器或清缓存会丢，建议定期点「备份」；「复制表格」后到你的 Excel 里选中 A1 粘贴即可同步更新。</div>
+  </div>
+
+  <div id="rounds"></div>
+</main>
+<script>
+/*__PARSER_START__*/
+function normPart(s){ return s.replace(/\u00A0/g,' ').replace(/大号测/g,'大号侧').replace(/压管(?![接板])/g,'压接管').trim(); }
+function parseRound(text){
+  const t = text.replace(/<br\s*\/?>/gi,'\n');
+  const r = {date:'',tod:'',time:'',towers:'',personnel:'',raw:text.trim(),points:[]};
+  let m;
+  const dre = /(?<!\d)(?:20\d{2}\s*[.．年]\s*)?(\d{1,2})\s*[.．月]\s*(\d{1,2})(?!\s*度)/g;
+  while((m = dre.exec(t))){
+    const mo = +m[1], da = +m[2];
+    if(mo>=1 && mo<=12 && da>=1 && da<=31){ r.date = mo + '.' + String(da).padStart(2,'0'); break; }
+  }
+  const tm0 = t.match(/上午|下午|中午/); if(tm0) r.tod = tm0[0];
+  m = t.match(/(\d{1,2})\s*[时点]\s*(\d{1,2})?\s*分?/) || t.match(/(\d{1,2})[:：](\d{2})/);
+  if(m) r.time = m[1] + ':' + (m[2]||'00').padStart(2,'0');
+  const towers = new Set();
+  for(const mm of t.matchAll(/([1-9]\d*)\s*#(?!\s*(?:塔)?[上下][线相])/g)) towers.add(mm[1]);
+  const em = t.match(/(\d{1,2}#?(?:\s*[，,、]\s*\d{1,2}#?)+)\s*[^。;；\n]{0,6}?红外测温/);
+  if(em) for(const mm of em[1].matchAll(/\d{1,2}/g)) towers.add(mm[0]);
+  r.towers = [...towers].sort((a,b)=>a-b).join('、');
+  const re = /([1-9]\d*)\s*[#号]\s*(?:塔)?\s*([上下])(线|相)([^0-9度。；;\n]{1,30}?)(?:温度)?(\d+(?:\.\d+)?)\s*度/g;
+  while((m = re.exec(t))){
+    let label = normPart((m[2] + m[3] + m[4]).replace(/[，,、\s]+$/,''));
+    const pt = {tower:m[1], label, temp:m[5], note:''};
+    const rest = t.slice(re.lastIndex);
+    const nx = rest.match(/[1-9]\d*\s*[#号]\s*[上下]/);
+    const after = rest.slice(0, nx ? nx.index : 40);
+    const nm = after.match(/(?:较[^，。;；]{0,10}?(?:比较)?)?(升高|降低|下降|上升)[^0-9。;；]{0,6}?(\d+(?:\.\d+)?)\s*度/);
+    if(nm) pt.note = nm[1] + nm[2] + '度';
+    if(/未发热/.test(after)) pt.note = (pt.note?pt.note+'；':'') + '上午未发热';
+    if(/一般缺陷/.test(after)) pt.note = (pt.note?pt.note+'；':'') + '一般缺陷';
+    if(/监视运行/.test(after)) pt.note = (pt.note?pt.note+'；':'') + '监视运行';
+    r.points.push(pt);
+  }
+  m = t.match(/测量人员\s*[：:]?\s*([^。<\n]{2,40})/);
+  if(m) r.personnel = m[1].trim().replace(/[。,，]+$/,'');
+  return r;
+}
+function splitRounds(text){
+  const paras = text.replace(/<br\s*\/?>/gi,'\n').split(/\n{2,}/).map(s=>s.trim()).filter(Boolean);
+  const out = [];
+  const dre = /(?<!\d)(?:20\d{2}\s*[.．年]\s*)?(\d{1,2})\s*[.．月]\s*(\d{1,2})(?!\s*度)/g;
+  for(let p of paras){
+    dre.lastIndex = 0;
+    const dm = [...p.matchAll(dre)].filter(x=>{ const mm = x[0].match(/(\d{1,2})\s*[.．月]\s*(\d{1,2})$/); return mm && +mm[1]<=12 && +mm[2]<=31; });
+    if(dm.length > 1){
+      const idx = dm.map(x=>x.index);
+      for(let i=0;i<idx.length;i++) out.push(p.slice(idx[i], idx[i+1]||undefined));
+    } else out.push(p);
+  }
+  return out;
+}
+function buildRows(rounds){
+  const groups = [];
+  for(let ci=0; ci<rounds.length; ci++){
+    for(const pt of rounds[ci].points){
+      const ph = (pt.label.match(/^([上下])/)||[])[1]||'';
+      const zi = (pt.label.match(/([上下])子导线/)||[])[1]||'';
+      const bu = (pt.label.match(/(压接管|压接板|线夹|引流|跳线|T接|并沟)/)||[])[1]||'';
+      let g = groups.find(x => x.tower===pt.tower && x.ph===ph && (x.zi==='' || zi==='' || x.zi===zi) && (x.bu==='' || bu==='' || x.bu===bu));
+      if(!g){ g = {tower:pt.tower, ph, zi, bu, labels:[], cells:rounds.map(()=>null)}; groups.push(g); }
+      if(zi && !g.zi) g.zi = zi;
+      if(!g.labels.includes(pt.label)) g.labels.push(pt.label);
+      g.cells[ci] = {temp:pt.temp, note:pt.note||''};
+    }
+  }
+  groups.sort((a,b)=>(a.tower-b.tower)||(a.ph+b.bu).localeCompare(b.ph+b.bu,'zh'));
+  return groups.map(g=>({tower:g.tower, label:g.labels.slice().sort((x,y)=>y.length-x.length)[0], cells:g.cells}));
+}
+/*__PARSER_END__*/
+
+const KEY='ir_record_v1';
+let data = load();
+function load(){ try{ const d = JSON.parse(localStorage.getItem(KEY)); if(d&&d.rounds) return d; }catch(e){} return {rounds:[]}; }
+function save(){ localStorage.setItem(KEY, JSON.stringify(data)); }
+
+function showAdd(){ document.getElementById('addCard').style.display=''; document.getElementById('rawInput').focus(); }
+function hideAdd(){ document.getElementById('addCard').style.display='none'; }
+
+function parseAndAdd(){
+  const txt = document.getElementById('rawInput').value;
+  if(!txt.trim()) return alert('请先粘贴内容');
+  const paras = splitRounds(txt);
+  if(!paras.length) return alert('未识别到内容');
+  let n=0;
+  for(const p of paras){
+    const r = parseRound(p);
+    if(!r.date && !r.points.length && !r.towers) continue;
+    if(!r.date && data.rounds.length) r.date = data.rounds[data.rounds.length-1].date;
+    if(!r.tod && data.rounds.length) r.tod = data.rounds[data.rounds.length-1].tod;
+    r.id = 'r'+Date.now()+Math.random().toString(36).slice(2,6);
+    data.rounds.push(r); n++;
+  }
+  save(); render(); hideAdd();
+  document.getElementById('rawInput').value='';
+  if(n) alert('已添加 '+n+' 轮记录，请在下方核对，改完看上面总表');
+}
+
+function colName(round){ return round.date + (round.tod? round.tod : ''); }
+
+function render(){ renderTable(); renderRounds(); }
+
+function renderTable(){
+  const tbl = document.getElementById('mainTable');
+  const rounds = data.rounds;
+  const rows = buildRows(rounds);
+  let h = '<tr><th colspan="2">220kV玄甘线红外测温异常点位跟踪记录表</th>' + rounds.map((r,ci)=>`<th colspan="2">${colName(r)}<br><span style="font-weight:normal">${r.time||''}</span></th>`).join('') + '</tr>';
+  h += '<tr><th style="width:40px">序号</th><th style="min-width:220px">检测部位</th>' + rounds.map(()=>'<th>设备温度(℃)</th><th>备注</th>').join('') + '</tr>';
+  rows.forEach((row,i)=>{
+    h += `<tr><td>${i+1}</td><td class="left">${row.tower}#塔 ${row.label}</td>`;
+    row.cells.forEach(c=>{ h += `<td>${c?c.temp:''}</td><td>${c?(c.note||''):''}</td>`; });
+    h += '</tr>';
+  });
+  h += '<tr><th></th><th style="text-align:center">测量人员</th>' + rounds.map(r=>`<td colspan="2" contenteditable="true" data-person="${r.id}">${r.personnel||''}</td>`).join('') + '</tr>';
+  tbl.innerHTML = h;
+  tbl.querySelectorAll('td[contenteditable]').forEach(td=>{
+    td.addEventListener('blur', ()=>{
+      const pid = td.getAttribute('data-person');
+      if(pid){ const r = data.rounds.find(x=>x.id===pid); if(r){ r.personnel = td.textContent.trim(); save(); } }
+    });
+  });
+}
+
+function renderRounds(){
+  const box = document.getElementById('rounds');
+  box.innerHTML = data.rounds.map((r,i)=>`
+  <div class="card" data-rid="${r.id}">
+    <h3>第 ${i+1} 轮 · ${colName(r)} ${r.time||''}
+      <span style="flex:1"></span>
+      <button class="btn small" onclick="delRound('${r.id}')">删除本轮</button>
+    </h3>
+    <div class="row">
+      <label class="f">日期<input class="w4" value="${r.date}" onchange="setR('${r.id}','date',this.value)"></label>
+      <label class="f">时段<select onchange="setR('${r.id}','tod',this.value)">${['上午','下午','中午',''].map(x=>`<option ${r.tod===x?'selected':''}>${x}</option>`).join('')}</select></label>
+      <label class="f">时间<input class="w4" value="${r.time||''}" onchange="setR('${r.id}','time',this.value)"></label>
+      <label class="f">测温杆号<input class="w8" value="${r.towers||''}" onchange="setR('${r.id}','towers',this.value)"></label>
+      <label class="f">测量人员<input class="w8" value="${r.personnel||''}" onchange="setR('${r.id}','personnel',this.value)"></label>
+    </div>
+    <table class="points"><tr><th style="width:60px">塔号</th><th>部位</th><th style="width:90px">温度(℃)</th><th style="width:200px">备注</th><th style="width:40px"></th></tr>
+    ${r.points.map((p,pi)=>`<tr>
+      <td><input value="${p.tower}" onchange="setP('${r.id}',${pi},'tower',this.value)"></td>
+      <td><input value="${p.label}" onchange="setP('${r.id}',${pi},'label',this.value)"></td>
+      <td><input value="${p.temp}" onchange="setP('${r.id}',${pi},'temp',this.value)"></td>
+      <td><input value="${p.note||''}" onchange="setP('${r.id}',${pi},'note',this.value)"></td>
+      <td><button class="btn small" onclick="delP('${r.id}',${pi})">✕</button></td>
+    </tr>`).join('')}
+    <tr><td colspan="5"><button class="btn small" onclick="addP('${r.id}')">＋ 加一个测温点</button></td></tr></table>
+    <details><summary>原始文本</summary><div style="white-space:pre-wrap">${(r.raw||'').replace(/</g,'&lt;')}</div></details>
+  </div>`).join('');
+}
+
+function setR(id,k,v){ const r=data.rounds.find(x=>x.id===id); r[k]=v; save(); render(); }
+function setP(id,pi,k,v){ const r=data.rounds.find(x=>x.id===id); r.points[pi][k]= k==='label'? normPart(v): v; save(); render(); }
+function delP(id,pi){ const r=data.rounds.find(x=>x.id===id); r.points.splice(pi,1); save(); render(); }
+function addP(id){ const r=data.rounds.find(x=>x.id===id); r.points.push({tower:'',label:'',temp:'',note:''}); save(); render(); }
+function delRound(id){ if(!confirm('删除这一轮记录？'))return; data.rounds = data.rounds.filter(x=>x.id!==id); save(); render(); }
+
+function copyTSV(){
+  const tbl = document.getElementById('mainTable');
+  const lines = [...tbl.rows].map(tr=>[...tr.cells].map(td=>td.innerText.replace(/\n+/g,' ').replace(/\t/g,' ').trim()).join('\t'));
+  const txt = lines.join('\n');
+  navigator.clipboard.writeText(txt).then(()=>alert('已复制，到 Excel 里选中 A1 单元格粘贴即可')).catch(()=>{
+    const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();alert('已复制');
+  });
+}
+
+/* ---------- 最小 xlsx 生成（无压缩 zip） ---------- */
+const CRC_T = (()=>{ const t=new Uint32Array(256); for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c;} return t; })();
+function crc32(u8){ let c=0xFFFFFFFF; for(let i=0;i<u8.length;i++) c=CRC_T[(c^u8[i])&0xFF]^(c>>>8); return (c^0xFFFFFFFF)>>>0; }
+function zip(files){
+  const enc = new TextEncoder();
+  const chunks=[], central=[]; let offset=0;
+  for(const [name, str] of files){
+    const nb = enc.encode(name), db = enc.encode(str), crc = crc32(db);
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0,0x04034b50,true); lh.setUint16(4,20,true);
+    lh.setUint32(14,crc,true); lh.setUint32(18,db.length,true); lh.setUint32(22,db.length,true);
+    lh.setUint16(26,nb.length,true);
+    chunks.push(new Uint8Array(lh.buffer), nb, db);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0,0x02014b50,true); ch.setUint16(4,20,true); ch.setUint16(6,20,true);
+    ch.setUint32(16,crc,true); ch.setUint32(20,db.length,true); ch.setUint32(24,db.length,true);
+    ch.setUint16(28,nb.length,true); ch.setUint32(42,offset,true);
+    central.push(new Uint8Array(ch.buffer), nb);
+    offset += 30+nb.length+db.length;
+  }
+  let cs = 0; central.forEach(c=>cs+=c.length);
+  const eo = new DataView(new ArrayBuffer(22));
+  eo.setUint32(0,0x06054b50,true); eo.setUint16(8,files.length,true); eo.setUint16(10,files.length,true);
+  eo.setUint32(12,cs,true); eo.setUint32(16,offset,true);
+  const all=[...chunks,...central,new Uint8Array(eo.buffer)];
+  const total = all.reduce((a,b)=>a+b.length,0);
+  const out = new Uint8Array(total); let p=0; for(const c of all){ out.set(c,p); p+=c.length; }
+  return out;
+}
+const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+function colLetter(n){ let s=''; while(n>0){ s=String.fromCharCode(65+(n-1)%26)+s; n=Math.floor((n-1)/26);} return s; }
+
+function exportXlsx(){
+  const rounds = data.rounds;
+  if(!rounds.length) return alert('暂无数据');
+  const rows = buildRows(rounds);
+  const ncol = 2 + rounds.length*2;
+  const rowsDef = [];
+  const merges = ['A1:' + colLetter(ncol) + '1'];
+  rounds.forEach((r,ci)=>merges.push(colLetter(3+2*ci)+'2:'+colLetter(4+2*ci)+'2'));
+  rowsDef.push(['220kV玄甘线红外测温异常点位跟踪记录表', ...Array(ncol-1).fill(null)]);
+  rowsDef.push(['序号','检测部位', ...rounds.flatMap(()=>['设备温度(℃)','备注'])]);
+  rows.forEach((row,i)=>{
+    const cells=[String(i+1), `${row.tower}#塔 ${row.label}`];
+    row.cells.forEach(c=>{ cells.push(c && c.temp!=='' && c.temp!=null && !isNaN(Number(c.temp)) ? Number(c.temp) : (c?c.temp:null)); cells.push(c?(c.note||null):null); });
+    rowsDef.push(cells);
+  });
+  const lastRowIdx = rowsDef.length + 1;
+  rounds.forEach((r,ci)=>merges.push(colLetter(3+2*ci)+lastRowIdx+':'+colLetter(4+2*ci)+lastRowIdx));
+  rowsDef.push([null,'测量人员', ...rounds.flatMap(r=>[r.personnel||null,null])]);
+  let sd = '';
+  rowsDef.forEach((cells,ri)=>{
+    sd += `<row r="${ri+1}">`;
+    cells.forEach((v,ci)=>{
+      if(v===null||v===undefined||v==='') return;
+      const ref = colLetter(ci+1)+(ri+1);
+      if(typeof v==='number') sd += `<c r="${ref}"><v>${v}</v></c>`;
+      else sd += `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is></c>`;
+    });
+    sd += '</row>';
+  });
+  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${sd}</sheetData><mergeCells count="${merges.length}">${merges.map(x=>`<mergeCell ref="${x}"/>`).join('')}</mergeCells></worksheet>`;
+  const files = [
+    ['[Content_Types].xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'],
+    ['_rels/.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+    ['xl/workbook.xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="红外测温记录" sheetId="1" r:id="rId1"/></sheets></workbook>'],
+    ['xl/_rels/workbook.xml.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>'],
+    ['xl/worksheets/sheet1.xml', sheet]
+  ];
+  const blob = new Blob([zip(files)], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = '220kV玄甘线红外测温记录表(' + rounds[0].date + '-' + rounds[rounds.length-1].date + ').xlsx';
+  a.click();
+}
+
+function backup(){
+  const blob = new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  a.download='红外测温记录备份.json'; a.click();
+}
+function restore(input){
+  const f = input.files[0]; if(!f) return;
+  const rd = new FileReader();
+  rd.onload = ()=>{ try{ const d=JSON.parse(rd.result); if(!d.rounds) throw 0; data=d; save(); render(); alert('已恢复'); }catch(e){ alert('文件无效'); } };
+  rd.readAsText(f);
+}
+
+/* 首次打开：自动导入现有测温记录 */
+if(!data.rounds.length){
+  const seed = `2026.12.6 上午11时30已完成220kV玄甘线第一轮红外测温，完成玄甘线1#、3#，5#、7#，9#的红外测温工作温度正常，6#上线大号测上子号线压管21.8度属一般缺陷监视运行，其余都在8一12度之间，测量人员：李建军。
+
+2026.12.06日下午15点56分完成220kV玄甘线下午第二轮人工巡视无外破隐患，无严重通道缺陷，无漂浮物、未发现农资无人机飞行，完成红外测温玄甘线1#、3#，5#、6#、7#，9#的红外测温工作，6#上线大号测上子号线压管28.4度较上午比较升高7度，1#上线下子导线压管38.3度上午未发热，继续监视运行，其余都在15一19度之间，测量人员：李建军、周玉波
+
+12月7日上午9时30完成220KV玄甘线上午第一轮人工巡视未发现外破隐患，树障隐患未发现农资无人机飞行、1号-2号大棚已捆扎牢固，无漂浮物；完成1、2、3、5、6、7、9、号红外测温，跟踪检测1号上线大号测温度25.3度与昨日下午测温对比下降13度继续监视运行；跟踪检测6号上线大号测17.4度与昨日下午比较降低11度继续监视运行。`;
+  for(const p of splitRounds(seed)){
+    const r = parseRound(p);
+    r.id = 'r'+Date.now()+Math.random().toString(36).slice(2,6);
+    data.rounds.push(r);
+  }
+  save();
+}
+render();
+</script>
+</body>
+</html>

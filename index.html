@@ -65,7 +65,7 @@ body {
 <body>
 
 <div class="hdr">
-  <div class="t">输电汇总</div>
+  <div class="t" id="pageTitle">工作汇总</div>
   <button class="ibtn" id="btnToggle" title="切换">⇄</button>
   <button class="ibtn" id="btnUpdate" title="检查更新">↻</button>
 </div>
@@ -73,20 +73,25 @@ body {
 <div class="frame">
   <iframe id="fGz" src="工作汇总.html" title="工作汇总"></iframe>
   <iframe id="fZz" src="周总结.html" title="周总结" class="hide"></iframe>
+  <iframe id="fHw" src="红外测温.html" title="红外测温" class="hide"></iframe>
 </div>
 
 <div class="toast" id="toast"></div>
 
 <script>
-const APP_VERSION = '2026.10.22';
-let isZz = false;
-const fGz = document.getElementById('fGz');
-const fZz = document.getElementById('fZz');
+const APP_VERSION = '2026.12.07';
+let viewIdx = 0;
+const VIEWS = [
+  { f: document.getElementById('fGz'), name: '工作汇总' },
+  { f: document.getElementById('fZz'), name: '周总结' },
+  { f: document.getElementById('fHw'), name: '红外测温' }
+];
+const fGz = VIEWS[0].f;
 
 document.getElementById('btnToggle').addEventListener('click', function() {
-  isZz = !isZz;
-  fGz.classList.toggle('hide', isZz);
-  fZz.classList.toggle('hide', !isZz);
+  viewIdx = (viewIdx + 1) % VIEWS.length;
+  VIEWS.forEach(function(v, i) { v.f.classList.toggle('hide', i !== viewIdx); });
+  document.getElementById('pageTitle').textContent = VIEWS[viewIdx].name;
 });
 
 // ---------- PWA offline + on-demand update ----------
