@@ -357,19 +357,32 @@ function exportXlsx(){
   if(!data.rounds.length) return alert('暂无数据');
   const name = fileName();
   const bytes = makeXlsxBytes();
-  try{
-    const file = new File([bytes], name, {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
-    if(navigator.canShare && navigator.canShare({files:[file]})){
-      navigator.share({files:[file], title:name}).catch(()=>{});
-      return;
-    }
-  }catch(e){}
-  const blob = new Blob([bytes], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = name;
-  a.click();
-  alert('已导出：' + name + '\n（手机上可直接分享到微信）');
+  const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  const blob = new Blob([bytes], {type});
+  const lastBlobUrl = URL.createObjectURL(blob);
+  (async () => {
+    try{
+      const file = new File([bytes], name, {type});
+      if (navigator.canShare && navigator.canShare({files:[file]})) {
+        try{
+          await navigator.share({files:[file], title:'红外测温记录表'});
+          return; // 已调起系统分享，可直接选微信
+        }catch(e){ if(e && e.name==='AbortError') return; }
+      }
+      const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      if (isIOS) {
+        // iOS：新标签页打开预览，预览页自带分享按钮
+        window.open(lastBlobUrl, '_blank');
+        alert('文件已生成，点分享按钮即可发微信');
+      } else {
+        const a = document.createElement('a');
+        a.href = lastBlobUrl; a.download = name;
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        alert('已导出：' + name + '\n可直接在微信里发送该文件');
+      }
+    }catch(e){ alert('导出失败: ' + e.message); }
+  })();
 }
 
 function backup(){
