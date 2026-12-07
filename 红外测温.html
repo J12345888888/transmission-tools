@@ -8,17 +8,17 @@
 :root{--line:#c9c9c9;--head:#f2f2f2;--red:#c0392b;--bg:#f5f6f8}
 *{box-sizing:border-box}
 body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;margin:0;background:var(--bg);color:#222}
-header{position:sticky;top:0;background:#1f3a5f;color:#fff;padding:10px 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;z-index:5}
-header h1{font-size:16px;margin:0;flex:1;min-width:150px}
-.btn{border:0;border-radius:6px;padding:7px 11px;cursor:pointer;font-size:13px;background:#e8ecf2}
+header{position:sticky;top:0;background:#1f3a5f;color:#fff;padding:8px 10px;display:flex;gap:6px;align-items:center;flex-wrap:nowrap;z-index:5}
+header h1{font-size:14px;margin:0;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.btn{border:0;border-radius:6px;padding:6px 9px;cursor:pointer;font-size:12px;background:#e8ecf2;white-space:nowrap;flex-shrink:0}
 .btn.primary{background:var(--red);color:#fff}
-.btn.small{padding:4px 8px;font-size:12px}
 main{padding:10px;max-width:1100px;margin:0 auto}
 .card{background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:12px}
 .card h3{margin:2px 0 8px;font-size:14px;display:flex;align-items:center;gap:8px}
 .row{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;align-items:center}
 label.f{display:flex;align-items:center;gap:4px;font-size:12px}
 input,textarea,select{font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:5px;background:#fff}
+input[type="time"]{padding:2px 3px;font-size:12px;text-align:center}
 input.w4{width:64px}input.w8{width:110px}
 textarea{width:100%;min-height:110px;resize:vertical}
 table{border-collapse:collapse;width:100%;background:#fff}
@@ -31,6 +31,7 @@ td.left{text-align:left;min-width:160px}
 .tblwrap{overflow-x:auto}
 details{font-size:12px;margin-top:6px}
 summary{cursor:pointer;color:#666}
+.points{min-width:520px}
 .points td{padding:2px 3px}
 .points input{width:100%;min-width:50px;border:1px dashed transparent;background:transparent;text-align:center}
 .points input:focus{border-color:#4a90d9;background:#fff}
@@ -40,10 +41,10 @@ summary{cursor:pointer;color:#666}
 <body>
 <header>
   <h1>🌡 红外测温记录</h1>
-  <button class="btn primary" onclick="showAdd()">➕ 添加记录</button>
-  <button class="btn primary" onclick="exportXlsx()">📤 导出表格</button>
-  <button class="btn small" onclick="backup()">备份</button>
-  <button class="btn small" onclick="document.getElementById('restoreFile').click()">恢复</button>
+  <button class="btn primary" onclick="showAdd()">＋ 添加</button>
+  <button class="btn primary" onclick="exportXlsx()">📤 导出</button>
+  <button class="btn" onclick="backup()">备份</button>
+  <button class="btn" onclick="document.getElementById('restoreFile').click()">恢复</button>
   <input type="file" id="restoreFile" accept=".json" style="display:none" onchange="restore(this)">
 </header>
 <main>
@@ -91,6 +92,7 @@ function parseRound(text){
     const before = t.slice(Math.max(0, m.index-8), m.index);
     const nm = after.match(/(?:较[^，。;；]{0,10}?(?:比较)?)?(升高|降低|下降|上升)[^0-9。;；]{0,6}?(\d+(?:\.\d+)?)\s*度/);
     if(nm) pt.note = nm[1] + nm[2] + '度';
+    else if(/持平|稳定/.test(after)) pt.note = '持平';
     if(/新发现/.test(before)) pt.note = (pt.note?pt.note+'；':'') + '新发现';
     if(/未发热/.test(after)) pt.note = (pt.note?pt.note+'；':'') + '上午未发热';
     if(/一般缺陷/.test(after)) pt.note = (pt.note?pt.note+'；':'') + '一般缺陷';
@@ -98,7 +100,7 @@ function parseRound(text){
     r.points.push(pt);
   }
   m = t.match(/(?:测量|检测|测温|巡视检测|巡视)人员\s*[：:]?\s*([^。<\n]{2,40})/);
-  if(m) r.personnel = m[1].trim().replace(/[。,，]+$/,'');
+  if(m) r.personnel = m[1].trim().replace(/[。,，；;]+$/,'');
   return r;
 }
 function splitRounds(text){
@@ -190,6 +192,7 @@ function parseAndAdd(){
 }
 
 function colName(r){ return r.date + '(' + (r.tod||'') + ')'; }
+function padTime(s){ return (s && /^\d{1,2}:\d{2}$/.test(s) && s.length===4) ? '0'+s : (s||''); }
 function dateNum(s){ if(!s) return 0; const m = s.match(/(\d+)\.(\d+)/); return m ? (+m[1])*100 + (+m[2]) : 0; }
 
 function rowLabel(row){
@@ -245,20 +248,20 @@ function renderRounds(){
     <div class="row">
       <label class="f">日期<input class="w4" value="${r.date}" onchange="setR('${r.id}','date',this.value)"></label>
       <label class="f">时段<select onchange="setR('${r.id}','tod',this.value)">${['上午','下午','中午',''].map(x=>`<option ${r.tod===x?'selected':''}>${x}</option>`).join('')}</select></label>
-      <label class="f">时间<input class="w4" value="${r.time||''}" onchange="setR('${r.id}','time',this.value)"></label>
+      <label class="f">时间<input type="time" value="${padTime(r.time)}" onchange="setR('${r.id}','time',this.value)"></label>
       <label class="f">测温杆号<input class="w8" value="${r.towers||''}" onchange="setR('${r.id}','towers',this.value)"></label>
       <label class="f">测量人员<input class="w8" value="${r.personnel||''}" onchange="setR('${r.id}','personnel',this.value)"></label>
     </div>
-    <table class="points"><tr><th style="width:50px">塔号</th><th>部位</th><th style="width:70px">温度(℃)</th><th style="width:70px">时间</th><th style="width:130px">备注</th><th style="width:34px"></th></tr>
+    <div class="tblwrap"><table class="points"><tr><th style="width:50px">塔号</th><th style="min-width:110px">部位</th><th style="width:70px">温度(℃)</th><th style="width:82px">时间</th><th style="min-width:130px">备注</th><th style="width:34px"></th></tr>
     ${r.points.map((p,pi)=>`<tr>
       <td><input value="${p.tower}" onchange="setP('${r.id}',${pi},'tower',this.value)"></td>
       <td><input value="${p.label}" onchange="setP('${r.id}',${pi},'label',this.value)"></td>
       <td><input value="${p.temp}" onchange="setP('${r.id}',${pi},'temp',this.value)"></td>
-      <td><input value="${p.time||''}" placeholder="用本轮" onchange="setP('${r.id}',${pi},'time',this.value)"></td>
+      <td><input type="time" value="${padTime(p.time)}" onchange="setP('${r.id}',${pi},'time',this.value)"></td>
       <td><input value="${p.note||''}" onchange="setP('${r.id}',${pi},'note',this.value)"></td>
       <td><button class="btn small" onclick="delP('${r.id}',${pi})">✕</button></td>
     </tr>`).join('')}
-    <tr><td colspan="5"><button class="btn small" onclick="addP('${r.id}')">＋ 加一个测温点</button></td></tr></table>
+    <tr><td colspan="6"><button class="btn small" onclick="addP('${r.id}')">＋ 加一个测温点</button></td></tr></table></div>
     <details><summary>原始文本</summary><div style="white-space:pre-wrap">${(r.raw||'').replace(/</g,'&lt;')}</div></details>
   </div>`).join('');
 }
