@@ -115,7 +115,7 @@ function splitRounds(text){
   const dre = /(?<!\d)(?:20\d{2}\s*[.．年]\s*)?(\d{1,2})\s*[.．月]\s*(\d{1,2})(?!\s*度)/g;
   for(let p of paras){
     dre.lastIndex = 0;
-    const dm = [...p.matchAll(dre)].filter(x=>{ const mm = x[0].match(/(\d{1,2})\s*[.．月]\s*(\d{1,2})$/); return mm && +mm[1]<=12 && +mm[2]<=31; });
+    const dm = [...p.matchAll(dre)].filter(x=>{ const mm = x[0].match(/(\d{1,2})\s*[.．月]\s*(\d{1,2})$/); return mm && +mm[1]>=1 && +mm[1]<=12 && +mm[2]>=1 && +mm[2]<=31; });
     if(dm.length > 1){
       const idx = dm.map(x=>x.index);
       for(let i=0;i<idx.length;i++) out.push(p.slice(idx[i], idx[i+1]||undefined));
