@@ -88,8 +88,10 @@ function parseRound(text){
     const pt = {tower:m[1], label, temp:m[5], note:''};
     const rest = t.slice(re.lastIndex);
     const nx = rest.match(/[1-9]\d*\s*[#号]\s*[上下]/);
-    const after = rest.slice(0, nx ? nx.index : 40);
+    const after = rest.slice(0, nx ? nx.index : 60);
     const before = t.slice(Math.max(0, m.index-8), m.index);
+    const ptm = after.match(/[（(]\s*(\d{1,2})\s*[:：时点]\s*(\d{1,2})\s*分?\s*[)）]/);
+    if(ptm) pt.time = ptm[1] + ':' + ptm[2].padStart(2,'0');
     const nm = after.match(/(?:较[^，。;；]{0,10}?(?:比较)?)?(升高|降低|下降|上升)[^0-9。;；]{0,6}?(\d+(?:\.\d+)?)\s*度/);
     if(nm) pt.note = nm[1] + nm[2] + '度';
     else if(/持平|稳定/.test(after)) pt.note = '持平';
