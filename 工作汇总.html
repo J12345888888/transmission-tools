@@ -138,7 +138,6 @@ body {
   background: #333; color: #fff; padding: 8px 20px; border-radius: 18px;
   font-size: 13px; z-index: 999; pointer-events: none; animation: tin 0.25s ease;
 }
-.toast.action { pointer-events: auto; }
 @keyframes tin { from { opacity: 0; transform: translateX(-50%) translateY(16px); } }
 .empty { text-align: center; padding: 24px; color: #bbb; }
 .empty .em { font-size: 32px; }
@@ -222,6 +221,9 @@ table{font-variant-numeric:tabular-nums}
 
 <div class="card">
   <div class="card-hd">📄 生成公文</div>
+  <button class="btn btn1" onclick="genReview()" style="margin-bottom:10px;">📝 生成公文格式总结</button>
+
+  
   <div id="reviewPanel" style="display:none;">
     <div class="card-hd" style="margin-top:0;">🔍 语法标点复核 <span class="n" id="reviewCount"></span></div>
     <div class="issues" id="issues"></div>
@@ -484,47 +486,38 @@ function clearAll() {
   });
 }
 
-function showActionToast(msg, actionLabel, handler, ms) {
-  var t = document.getElementById('toast');
-  clearTimeout(t._tid);
-  t.classList.add('action');
-  t.innerHTML = '';
-  t.appendChild(document.createTextNode(msg + ' '));
-  var btn = document.createElement('button');
-  btn.type = 'button';
-  btn.textContent = actionLabel;
-  btn.style.cssText = 'background:none;border:0;color:#fff;font-weight:700;text-decoration:underline;font-size:inherit;padding:0 2px;cursor:pointer;touch-action:manipulation;';
-  btn.addEventListener('click', function(e) {
-    e.preventDefault();
-    e.stopPropagation();
-    clearTimeout(t._tid);
-    t.style.display = 'none';
-    t.classList.remove('action');
-    handler();
-  });
-  t.appendChild(btn);
-  t.style.display = 'block';
-  t._tid = setTimeout(function() { t.style.display = 'none'; t.classList.remove('action'); }, ms || 5000);
-}
-
 function showUndo(id, bak) {
-  showActionToast('已清空', '点此撤销', function() {
+  var t = document.getElementById('toast');
+  t.innerHTML = '已清空 <a href="#" id="undoLink" style="color:#fff;font-weight:700;">点此撤销</a>';
+  t.style.display = 'block';
+  clearTimeout(t._tid);
+  t._tid = setTimeout(function() { t.style.display = 'none'; }, 4000);
+  document.getElementById('undoLink').addEventListener('click', function(e) {
+    e.preventDefault();
     var entry = entries.find(function(x) { return x.id === id; });
     if (entry) { entry.ywCount = bak.yw; entry.jxCount = bak.jx; entry.content = bak.c; }
     save(); render(); updateLive();
+    t.style.display = 'none';
     toast('已撤销');
-  }, 4000);
+  });
 }
 
 function showUndoAll(today, bak) {
-  showActionToast('已全部清空', '点此撤销', function() {
+  var t = document.getElementById('toast');
+  t.innerHTML = '已全部清空 <a href="#" id="undoAllLink" style="color:#fff;font-weight:700;">点此撤销</a>';
+  t.style.display = 'block';
+  clearTimeout(t._tid);
+  t._tid = setTimeout(function() { t.style.display = 'none'; }, 4000);
+  document.getElementById('undoAllLink').addEventListener('click', function(e) {
+    e.preventDefault();
     for (var b of bak) {
       var entry = entries.find(function(x) { return x.id === b.id; });
       if (entry) { entry.ywCount = b.yw; entry.jxCount = b.jx; entry.content = b.c; }
     }
     save(); render(); updateLive();
+    t.style.display = 'none';
     toast('已撤销');
-  }, 4000);
+  });
 }
 
 
@@ -595,18 +588,17 @@ function fallbackClipboard(target) {
   var box = document.createElement('div');
   box.style.cssText = 'background:#fff;border-radius:12px;padding:16px;width:86%;max-width:420px;box-sizing:border-box;';
   var title = document.createElement('div');
-  title.textContent = '请点击下方输入框，再长按选择“粘贴”';
-  title.style.cssText = 'font-weight:600;margin-bottom:8px;line-height:1.5;';
+  title.textContent = '请粘贴内容（长按下方输入框 → 粘贴）';
+  title.style.cssText = 'font-weight:600;margin-bottom:8px;';
   var ta = document.createElement('textarea');
-  ta.setAttribute('placeholder', '点击此处后长按粘贴，粘贴后自动填入并关闭');
+  ta.setAttribute('placeholder', '粘贴后自动填入并关闭');
   ta.style.cssText = 'width:100%;min-height:120px;box-sizing:border-box;font-size:15px;';
   var btn = document.createElement('button');
-  btn.type = 'button';
   btn.className = 'btn btn3';
-  btn.textContent = '取消';
   btn.style.cssText = 'margin-top:8px;width:100%;';
   box.appendChild(title); box.appendChild(ta); box.appendChild(btn);
   ov.appendChild(box); document.body.appendChild(ov);
+  ta.focus();
   function close() {
     if (ov.parentNode) ov.parentNode.removeChild(ov);
     document.removeEventListener('paste', onPaste, true);
@@ -627,7 +619,7 @@ function fallbackClipboard(target) {
   ta.addEventListener('keydown', function(e) {
     if (e.key === 'Escape') close();
   });
-  toast('此浏览器不能直接读取，请点击输入框后长按粘贴一次');
+  toast('此浏览器不能直接读取，请长按粘贴一次');
 }
 
 
@@ -678,28 +670,6 @@ function detectCounts(text, unit) {
 }
 
 var autoFillTimer = null;
-var lastAutoUndo = null;
-
-function undoLastAutoSave() {
-  if (!lastAutoUndo) return;
-  var u = lastAutoUndo;
-  lastAutoUndo = null;
-  var entry = entries.find(function(x) { return x.id === u.id; });
-  if (!entry) { toast('无法撤销：记录不存在'); return; }
-  entry.ywCount = u.prev.ywCount;
-  entry.jxCount = u.prev.jxCount;
-  entry.content = u.prev.content;
-  entry.ts = u.prev.ts || Date.now();
-  save();
-  if (editingId === entry.id) {
-    document.getElementById('fullText').value = entry.content || '';
-    document.getElementById('ywCount').value = entry.ywCount || 0;
-    document.getElementById('jxCount').value = entry.jxCount || 0;
-    manualCounts = true;
-  }
-  render(); updateLive();
-  toast('已撤销自动保存');
-}
 
 function autoFillFromText() {
   var box = document.getElementById('fullText');
@@ -734,24 +704,10 @@ function autoFillFromText() {
   if (unit) {
     var entry2 = entries.find(e => e.id === editingId);
     if (entry2) {
-      var keepManual = manualCounts;
-      var newYw = keepManual ? entry2.ywCount : c.yw;
-      var newJx = keepManual ? entry2.jxCount : c.jx;
-      var changed = (entry2.content !== text) || (entry2.ywCount !== newYw) || (entry2.jxCount !== newJx);
-      if (changed) {
-        var prev = { ywCount: entry2.ywCount || 0, jxCount: entry2.jxCount || 0, content: entry2.content || '', ts: entry2.ts };
-        if (!keepManual) { entry2.ywCount = c.yw; entry2.jxCount = c.jx; }
-        entry2.content = text;
-        entry2.ts = Date.now();
-        save(); render(); updateLive();
-        lastAutoUndo = { id: entry2.id, prev: prev };
-        if (keepManual) {
-          showActionToast('已更新 ' + unit + '（数量保持手动设置）', '撤销', undoLastAutoSave, 6000);
-        } else {
-          showActionToast('已识别 ' + unit + '：运维' + entry2.ywCount + '项、检修' + entry2.jxCount + '项', '撤销', undoLastAutoSave, 6000);
-        }
-      }
+      if (!manualCounts) { entry2.ywCount = c.yw; entry2.jxCount = c.jx; }
+      entry2.content = text; entry2.ts = Date.now(); save(); render(); updateLive();
     }
+    toast(manualCounts ? ('已更新 ' + unit + '（数量保持手动设置）') : ('已识别 ' + unit + '：运维' + c.yw + '项、检修' + c.jx + '项（可手动改）'));
   } else {
     toast('未识别到公司名称，请检查文本里是否含单位名');
   }
@@ -1536,8 +1492,6 @@ function save() {
 function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 function toast(m) {
   const t = document.getElementById('toast');
-  t.classList.remove('action');
-  t.innerHTML = '';
   t.textContent = m; t.style.display = 'block';
   clearTimeout(t._tid); t._tid = setTimeout(() => t.style.display = 'none', 1800);
 }
