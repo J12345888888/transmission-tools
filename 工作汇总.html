@@ -443,6 +443,7 @@ let entries = [];
 let editingId = null;   
 
 let manualCounts = false; 
+let inputFresh = false;
 
 
 
@@ -746,6 +747,7 @@ function readClipboard() {
     if (!v) { toast('剪贴板没有文本内容'); return; }
     target.value = v;
     manualCounts = false;
+    inputFresh = true;
     target.dispatchEvent(new Event('input', { bubbles: true }));
     toast('已自动填入剪贴板内容');
   }
@@ -793,6 +795,7 @@ function fallbackClipboard(target) {
     if (!v) { toast('未获取到文本内容'); return; }
     target.value = v;
     manualCounts = false;
+    inputFresh = true;
     target.dispatchEvent(new Event('input', { bubbles: true }));
     toast('已自动填入剪贴板内容');
   }
@@ -863,9 +866,13 @@ function autoFillFromText() {
   var today = document.getElementById('date').value;
   if (!today) { toast('请先选择汇总日期'); return; }
 
+  var freshPaste = inputFresh;
+  inputFresh = false;
   var unit = detectUnit(text);
+  var wasEmpty = true;
   if (unit) {
     var entry = entries.find(e => e.date === today && e.unit === unit);
+    wasEmpty = !entry || !(entry.content && entry.content.trim());
     var curUnit = editingId ? (entries.find(e => e.id === editingId) || {}).unit : null;
     if (!entry) {
       entry = { id: 'e_' + today + '_' + unit.replace(/\s/g,''), date: today, unit: unit, ywCount: 0, jxCount: 0, content: '', ts: Date.now() };
@@ -880,8 +887,11 @@ function autoFillFromText() {
     editingId = entry.id;
   }
 
+  // 粘贴新原文（或首次填写）才按初始序号重新定项数；
+  // 之后的编辑/手动合并正文不再自动把 5 条降成 4 条，保持初始序号口径。
+  var shouldCount = freshPaste || wasEmpty;
   var c = detectCounts(text, unit);
-  if (!manualCounts) {
+  if (!manualCounts && shouldCount) {
     document.getElementById('ywCount').value = c.yw;
     document.getElementById('jxCount').value = c.jx;
   }
@@ -889,10 +899,17 @@ function autoFillFromText() {
   if (unit) {
     var entry2 = entries.find(e => e.id === editingId);
     if (entry2) {
-      if (!manualCounts) { entry2.ywCount = c.yw; entry2.jxCount = c.jx; }
+      if (!manualCounts && shouldCount) { entry2.ywCount = c.yw; entry2.jxCount = c.jx; }
       entry2.content = text; entry2.ts = Date.now(); save(); render(); updateLive();
     }
-    toast(manualCounts ? ('已更新 ' + unit + '（数量保持手动设置）') : ('已识别 ' + unit + '：运维' + c.yw + '项、检修' + c.jx + '项（可手动改）'));
+    if (manualCounts) {
+      toast('已更新 ' + unit + '（数量保持手动设置）');
+    } else if (shouldCount) {
+      toast('已识别 ' + unit + '：运维' + c.yw + '项、检修' + c.jx + '项（可手动改）');
+    } else {
+      var cur = entries.find(e => e.id === editingId);
+      toast('已更新 ' + unit + '（项数保持：运维' + (cur ? cur.ywCount : 0) + '项、检修' + (cur ? cur.jxCount : 0) + '项）');
+    }
   } else {
     toast('未识别到公司名称，请检查文本里是否含单位名');
   }
@@ -902,7 +919,7 @@ document.getElementById('fullText').addEventListener('input', function() {
   clearTimeout(autoFillTimer);
   autoFillTimer = setTimeout(autoFillFromText, 400);
 });
-document.getElementById('fullText').addEventListener('paste', function() { manualCounts = false; });
+document.getElementById('fullText').addEventListener('paste', function() { manualCounts = false; inputFresh = true; });
 document.getElementById('ywCount').addEventListener('change', function() {
   manualCounts = true;
   if (editingId) {
