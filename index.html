@@ -13,15 +13,36 @@
 <link rel="icon" href="icon.png">
 <title>输电汇总</title>
 <style>
+:root {
+  --sheet-bg: #ffffff;
+  --sheet-txt: #1c1c1e;
+  --sheet-sub: #6e6e73;
+  --sheet-line: rgba(60, 60, 67, 0.14);
+  --shell-bg: #f2f2f7;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --sheet-bg: #1c1c1e;
+    --sheet-txt: #f5f5f7;
+    --sheet-sub: #98989f;
+    --sheet-line: rgba(255, 255, 255, 0.16);
+    --shell-bg: #000000;
+  }
+}
 * { margin: 0; padding: 0; box-sizing: border-box; }
-html, body { height: 100%; }
+html { height: 100%; background: var(--shell-bg); }
 body {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 100vh;
+  min-height: 100dvh;
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
-  background: #f2f3f5;
+  background: var(--shell-bg);
   display: flex;
   flex-direction: column;
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
 }
 .hdr {
   display: flex;
@@ -46,10 +67,10 @@ body {
 }
 .hdr .ibtn:active { transform: scale(0.92); background: rgba(255,255,255,0.3); }
 .hdr .ibtn:disabled { opacity: 0.4; }
-.frame { flex: 1; position: relative; min-height: 0; }
+.frame { flex: 1; position: relative; min-height: 0; background: var(--shell-bg); }
 .frame iframe {
   position: absolute; inset: 0; width: 100%; height: 100%;
-  border: 0; display: block;
+  border: 0; display: block; background: var(--shell-bg);
 }
 .frame iframe.hide { display: none; }
 .toast {
@@ -60,12 +81,42 @@ body {
   transition: opacity 0.2s; max-width: 90vw; text-align: center;
 }
 .toast.show { opacity: 1; }
+.sheet-ov {
+  position: fixed; inset: 0; z-index: 10001; background: rgba(0, 0, 0, 0.45);
+  display: flex; align-items: flex-end; justify-content: center;
+}
+.data-sheet {
+  width: 100%; max-width: 560px; max-height: 88vh;
+  background: var(--sheet-bg); color: var(--sheet-txt);
+  border-radius: 22px 22px 0 0;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.2);
+  display: flex; flex-direction: column; gap: 10px; box-sizing: border-box;
+}
+.data-sheet h3 { font-size: 17px; font-weight: 700; }
+.data-meta { font-size: 12.5px; color: var(--sheet-sub); line-height: 1.55; }
+.data-sheet textarea {
+  width: 100%; flex: 1; min-height: 220px; max-height: 48vh; resize: none;
+  border: 1px solid var(--sheet-line); border-radius: 12px; padding: 10px;
+  font-size: 12px; line-height: 1.45;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  background: rgba(118, 118, 128, 0.08); color: var(--sheet-txt);
+  -webkit-appearance: none;
+}
+.data-actions { display: flex; gap: 10px; }
+.data-actions button {
+  flex: 1; min-height: 44px; border: none; border-radius: 12px;
+  font-size: 15px; font-weight: 600; font-family: inherit; cursor: pointer;
+}
+.data-copy { background: #007aff; color: #fff; }
+.data-cancel { background: rgba(118, 118, 128, 0.14); color: var(--sheet-txt); }
 </style>
 </head>
 <body>
 
 <div class="hdr">
   <div class="t" id="pageTitle">工作汇总</div>
+  <button class="ibtn" id="btnData" title="复制全部历史数据">⇩</button>
   <button class="ibtn" id="btnToggle" title="切换">⇄</button>
   <button class="ibtn" id="btnUpdate" title="检查更新">↻</button>
 </div>
@@ -79,7 +130,7 @@ body {
 <div class="toast" id="toast"></div>
 
 <script>
-const APP_VERSION = '2026.12.07';
+const APP_VERSION = '2026.12.21';
 let viewIdx = 0;
 const VIEWS = [
   { f: document.getElementById('fGz'), name: '工作汇总' },
@@ -127,6 +178,77 @@ btnUpdate.addEventListener('click', async function() {
     btnUpdate.disabled = false;
   }
 });
+
+// ---------- 一次性导出全部历史数据（临时入口） ----------
+function openHistoryData() {
+  const old = document.getElementById('dataSheetOverlay');
+  if (old) old.remove();
+  let raw = '[]', entries = [];
+  try {
+    raw = localStorage.getItem('hz_v4') || '[]';
+    entries = JSON.parse(raw);
+  } catch (e) { entries = []; }
+  if (!Array.isArray(entries)) entries = [];
+  const filled = entries.filter(function(e) {
+    return e && (e.content || e.ywCount > 0 || e.jxCount > 0);
+  });
+  const dates = new Set(filled.map(function(e) { return e.date; }).filter(Boolean));
+
+  const ov = document.createElement('div');
+  ov.id = 'dataSheetOverlay';
+  ov.className = 'sheet-ov';
+  const sheet = document.createElement('div');
+  sheet.className = 'data-sheet';
+  const h3 = document.createElement('h3');
+  h3.textContent = '全部历史数据';
+  const meta = document.createElement('div');
+  meta.className = 'data-meta';
+  meta.textContent = '共 ' + dates.size + ' 天 / ' + filled.length + ' 条填写记录（存储 ' + entries.length + ' 项，' + raw.length + ' 字符）。内容为手机本地保存的原始记录（原文 + 运维/检修项数）。';
+  const ta = document.createElement('textarea');
+  ta.id = 'dataDumpText';
+  ta.readOnly = true;
+  ta.value = raw;
+  const actions = document.createElement('div');
+  actions.className = 'data-actions';
+  const copyBtn = document.createElement('button');
+  copyBtn.type = 'button';
+  copyBtn.className = 'data-copy';
+  copyBtn.textContent = '复制全部';
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'data-cancel';
+  closeBtn.textContent = '关闭';
+  actions.appendChild(copyBtn);
+  actions.appendChild(closeBtn);
+  sheet.appendChild(h3);
+  sheet.appendChild(meta);
+  sheet.appendChild(ta);
+  sheet.appendChild(actions);
+  ov.appendChild(sheet);
+  document.body.appendChild(ov);
+
+  function close() { ov.remove(); }
+  closeBtn.addEventListener('click', close);
+  ov.addEventListener('click', function(e) { if (e.target === ov) close(); });
+  copyBtn.addEventListener('click', function() {
+    function fallback() {
+      ta.focus();
+      ta.select();
+      ta.setSelectionRange(0, 99999999);
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) {}
+      toast(ok ? '已复制全部历史数据，请发给我' : '已全选，请长按选择“拷贝”');
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(raw).then(function() {
+        toast('已复制全部历史数据，请发给我');
+      }).catch(fallback);
+    } else {
+      fallback();
+    }
+  });
+}
+document.getElementById('btnData').addEventListener('click', openHistoryData);
 
 // ---------- toast ----------
 let toastTimer = null;
