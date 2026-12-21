@@ -980,7 +980,9 @@ function transmissionLineCount(seg) {
   var s = String(seg || '').replace(/\s+/g, '');
   var m = s.match(/(一[二三四五六七八九十]*)(?:线|回)$/);
   if (m) return m[1].length; // “一二线/一二回”=2，“一二三线”=3，避免把“长五一二线”的五算进去
-  if (/(?:线|回).+支线$/.test(s)) return 2; // 主干+支线算 2 条
+  // 只有带编号的主线（如“先园一线”）+支线才算 2 条；“文灵线镇江支线”这种连写算 1 条；
+  // “文灵线及镇江支线”在拆段时已按“及”拆成两条各算 1 条。
+  if (/[一二三四五六七八九十]+(?:线|回).+支线$/.test(s)) return 2;
   return 1;
 }
 
