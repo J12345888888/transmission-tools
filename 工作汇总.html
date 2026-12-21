@@ -950,7 +950,146 @@ function isCompletionOnly(s) {
   return x === '';
 }
 
-function simpleJoinItems(text) {
+
+var TRANSMISSION_ACTIONS = [
+  { key: '保供电特巡及红外测温', re: /^(.+?)(保供电特巡及红外测温)$/ },
+  { key: '保电特殊巡视及红外测温', re: /^(.+?)(保电特殊巡视及红外测温)$/ },
+  { key: '保供电特巡', re: /^(.+?)(保供电特巡)$/ },
+  { key: '保电特巡', re: /^(.+?)(保电特巡|保电巡视)$/, display: '保电特巡' },
+  { key: '通道处理', re: /^(.+?)(通道处理|通道处置)$/ },
+  { key: '常规巡视', re: /^(.+?)(常规巡视)$/ },
+  { key: '人工巡视', re: /^(.+?)(人工巡视)$/ },
+  { key: '接地电阻测试', re: /^(.+?)(接地电阻测试)$/ },
+  { key: '接地检测', re: /^(.+?)(接地检测)$/ },
+  { key: '红外测温', re: /^(.+?)(红外测温)$/ },
+  { key: '无人机飞巡补飞', re: /^(.+?)(无人机飞巡补飞)$/ },
+  { key: '隧道特殊巡视', re: /^(.+?)(隧道特殊巡视)$/ },
+  { key: '特殊巡视', re: /^(.+?)(特殊巡视)$/ }
+];
+var TRANSMISSION_SINGLE = { '常规巡视': 1, '人工巡视': 1, '通道处理': 1 };
+
+function transmissionLineSegs(namePart) {
+  var s = String(namePart || '').replace(/[（(][^）)]*[）)]/g, '').trim();
+  s = s.replace(/等(?:线路)?\s*$/, '').trim();
+  return s.split(/\s*(?:、|及|和)\s*/).map(function(x) {
+    return x.replace(/\s+/g, '').trim();
+  }).filter(Boolean);
+}
+
+function transmissionLineCount(seg) {
+  var s = String(seg || '').replace(/\s+/g, '');
+  var m = s.match(/(一[二三四五六七八九十]*)(?:线|回)$/);
+  if (m) return m[1].length; // “一二线/一二回”=2，“一二三线”=3，避免把“长五一二线”的五算进去
+  if (/(?:线|回).+支线$/.test(s)) return 2; // 主干+支线算 2 条
+  return 1;
+}
+
+function parseTransmissionClause(raw) {
+  var s = String(raw || '').trim();
+  if (!s) return null;
+  for (var i = 0; i < TRANSMISSION_ACTIONS.length; i++) {
+    var a = TRANSMISSION_ACTIONS[i];
+    var m = s.match(a.re);
+    if (!m) continue;
+    var namePart = m[1].trim();
+    if (!namePart) continue;
+    if (/等\s*\d+\s*条/.test(namePart)) return null; // 已经是合并后的写法，保持幂等
+    if (/巡视|通道|接地|红外|飞巡|保电/.test(namePart)) return null; // 混合动作条目先不强行解析
+    return {
+      namePart: namePart,
+      segs: transmissionLineSegs(namePart),
+      key: a.key,
+      action: a.display || m[2]
+    };
+  }
+  return null;
+}
+
+function splitTransmissionClauses(raw) {
+  var parts = String(raw || '').split(/[，,]/).map(function(x) { return x.trim(); }).filter(Boolean);
+  if (parts.length > 1 && parts.every(function(x) { return !!parseTransmissionClause(x); })) return parts;
+  parts = String(raw || '').split(/、/).map(function(x) { return x.trim(); }).filter(Boolean);
+  if (parts.length > 1 && parts.every(function(x) { return !!parseTransmissionClause(x); })) return parts;
+  return [String(raw || '').trim()];
+}
+
+function pickTransmissionDisplay(segs) {
+  var volt = /^\d+(?:\.\d+)?\s*(?:kV|千伏)/i;
+  for (var i = 0; i < segs.length; i++) {
+    if (volt.test(segs[i])) return segs[i].replace(/\s+/g, '');
+  }
+  return (segs[0] || '').replace(/\s+/g, '');
+}
+
+function mergeTransmissionItems(parts) {
+  var clauses = [];
+  parts.forEach(function(raw, idx) {
+    var subs = splitTransmissionClauses(raw);
+    subs.forEach(function(subRaw, subIdx) {
+      clauses.push({
+        raw: subRaw,
+        origIndex: idx,
+        isPrimary: subIdx === 0,
+        parsed: parseTransmissionClause(subRaw)
+      });
+    });
+  });
+
+  var groups = {};
+  clauses.forEach(function(c, i) {
+    if (!c.parsed) return;
+    if (!groups[c.parsed.key]) groups[c.parsed.key] = [];
+    groups[c.parsed.key].push(i);
+  });
+
+  var ops = {}; // clause index -> string to emit | null to remove
+  Object.keys(groups).forEach(function(key) {
+    var idxs = groups[key];
+    var list = idxs.map(function(i) { return clauses[i]; });
+    var single = list.length === 1;
+    if (single && !(TRANSMISSION_SINGLE[key] && list[0].parsed.segs.length >= 2)) return;
+
+    var total = 0;
+    list.forEach(function(c) {
+      c.parsed.segs.forEach(function(seg) {
+        total += transmissionLineCount(seg);
+      });
+    });
+    if (total < 2) return;
+
+    // 优先保留来自原条目首段的锚点，其次保留最先出现的条目
+    var anchor = -1;
+    for (var j = 0; j < idxs.length; j++) {
+      if (clauses[idxs[j]].isPrimary) { anchor = idxs[j]; break; }
+    }
+    if (anchor < 0) anchor = idxs[0];
+
+    // 首线路名：优先锚点条目里的明确电压等级线路，其次其他参加合并的线路
+    var orderedSegs = clauses[anchor].parsed.segs.slice();
+    list.forEach(function(c) {
+      if (c !== clauses[anchor]) orderedSegs = orderedSegs.concat(c.parsed.segs);
+    });
+
+    var action = list[0].parsed.action;
+    if (key === '保电特巡') action = '保电特巡';
+    var merged = pickTransmissionDisplay(orderedSegs) + '等' + total + '条线路' + action;
+
+    ops[anchor] = merged;
+    idxs.forEach(function(i) { if (i !== anchor) ops[i] = null; });
+  });
+
+  var out = [];
+  clauses.forEach(function(c, i) {
+    if (Object.prototype.hasOwnProperty.call(ops, i)) {
+      if (ops[i] !== null) out.push(ops[i]);
+    } else {
+      out.push(c.raw);
+    }
+  });
+  return out;
+}
+
+function simpleJoinItems(text, unit) {
   if (!text || !text.trim()) return '';
   var t = text.trim();
 
@@ -1039,6 +1178,7 @@ function simpleJoinItems(text) {
     if (isCompletionOnly(parts[i])) continue;
     if (!seen[parts[i]]) { seen[parts[i]] = 1; uniq.push(parts[i]); }
   }
+  if (unit === '输电运检中心') uniq = mergeTransmissionItems(uniq);
   t = uniq.join('；');
 
   return t;
@@ -1105,7 +1245,7 @@ function buildSummary() {
 
       let content = (e.content || '').trim();
       content = content.replace(/主要工作是[：:]/g, '').replace(/主要内容是[：:]/g, '');
-      content = simpleJoinItems(content);
+      content = simpleJoinItems(content, u);
 
       if (!content) {
         content = '无具体内容。';
