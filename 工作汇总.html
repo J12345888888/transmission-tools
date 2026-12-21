@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>输电运检每日工作汇总</title>
 <style>
 :root {
@@ -46,14 +46,17 @@
   }
 }
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; min-height: 100%; background: var(--bg); }
 body {
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
   background: var(--bg);
   color: var(--txt);
   font-size: 15px;
   line-height: 1.5;
-  padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px));
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding-bottom: max(20px, env(safe-area-inset-bottom, 0px));
+  overscroll-behavior-y: none;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -71,7 +74,8 @@ body {
 }
 .top h1 { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
 .top p { font-size: 11px; color: var(--sub); margin-top: 2px; }
-.wrap { max-width: 700px; margin: 0 auto; padding: 14px 16px 8px; }
+.wrap { max-width: 700px; margin: 0 auto; padding: 14px 16px 0; }
+.card:last-child { margin-bottom: 0; }
 .card {
   background: var(--card);
   border: 1px solid var(--card-border);
