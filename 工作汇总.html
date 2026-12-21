@@ -811,7 +811,7 @@ function fallbackClipboard(target) {
 
 
 var UNIT_PATTERNS = [
-  { u: '输电运检中心', re: /输电运检/ },
+  { u: '输电运检中心', re: /输(?:变)?电运检/ },
   { u: '仁寿公司', re: /仁寿公司/ },
   { u: '洪雅公司', re: /洪雅公司/ },
   { u: '彭山公司', re: /彭山公司/ },
@@ -832,6 +832,9 @@ function detectUnit(text) {
 function detectCounts(text, unit) {
   var yw = 0, jx = 0, secType = null;
   var forceJx = (unit === '多能公司');
+  text = String(text || '')
+    .replace(/[ \t\u3000]{2,}(?=\d+\s*[.、．)）](?!\d))/g, '\n')
+    .replace(/([。；;！!？?])[ \t\u3000]*(?=\d+\s*[.、．)）](?!\d))/g, '$1\n');
   var lines = text.split(/[\n\r]+/);
   for (var i = 0; i < lines.length; i++) {
     var ln = lines[i].trim();
@@ -951,6 +954,25 @@ function simpleJoinItems(text) {
   if (!text || !text.trim()) return '';
   var t = text.trim();
 
+  // 同一行里被多个空格/全角空格隔开的多个编号条目，拆成多行（避免残留 "2、"）
+  t = t.replace(/[ \t\u3000]{2,}(?=\d+\s*[.、．)）](?!\d))/g, '\n');
+  t = t.replace(/([。；;！!？?])[ \t\u3000]*(?=\d+\s*[.、．)）](?!\d))/g, '$1\n');
+
+  // 清理单行表头：单位单独成行、公司+计划/完成情况、带冒号的单位标题等
+  t = t.split(/\r?\n/).map(function(line) {
+    var s = line.trim();
+    if (!s) return '';
+    if (/^(?:\d+\s*[.、．)）]|[一二三四五六七八九十]+、)/.test(s)) return line;
+    if (/^(?:输变电运检|输电运检|仁寿公司|洪雅公司|彭山公司|丹棱公司|青神公司|多能公司)/.test(s)) {
+      if (/[：:]\s*$/.test(s) ||
+          /^(?:输变电运检中心|输电运检中心|输电运检班|仁寿公司|洪雅公司|彭山公司|丹棱公司|青神公司|多能公司)[：:]?$/.test(s) ||
+          /(?:今日|今天|完成|工作|计划|安排|情况|日)/.test(s)) {
+        return '';
+      }
+    }
+    return line;
+  }).join('\n');
+
   
 
   t = t.replace(/^[一二三四五六七八九十]、[^\n]*[\n\r]+/gm, '');
@@ -988,8 +1010,8 @@ function simpleJoinItems(text) {
 
   
 
-  t = t.replace(/。+\s*[；;]/g, '；');
-  t = t.replace(/。+\s*$/g, '');
+  t = t.replace(/[。、，,；;]+\s*[；;]/g, '；');
+  t = t.replace(/[。、，,；;]+\s*$/g, '');
 
   
 
@@ -999,7 +1021,8 @@ function simpleJoinItems(text) {
   
 
   t = t.replace(/(\d+)千伏/g, '$1kV');
-  t = t.replace(/(\d+)\s*[Kk][Vv]/g, '$1kV');
+  t = t.replace(/(\d+)\s*[Kk][Vv]+/g, '$1kV');
+  t = t.replace(/(\d+)[oO]\s*[Kk][Vv]+/g, function(m, n) { return n + '0kV'; });
 
   
 
@@ -1008,7 +1031,9 @@ function simpleJoinItems(text) {
 
   
 
-  var parts = t.split(/[；;]/).map(function(s){ return s.trim(); }).filter(Boolean);
+  var parts = t.split(/[；;]/).map(function(s){
+    return s.trim().replace(/^[、，,；;\s]+/, '').replace(/[、，,；;。\s]+$/, '');
+  }).filter(Boolean);
   var seen = {}, uniq = [];
   for (var i = 0; i < parts.length; i++) {
     if (isCompletionOnly(parts[i])) continue;
@@ -1501,7 +1526,8 @@ function autoFixText(text) {
   
 
   t = t.replace(/(\d+)千伏/g, '$1kV');
-  t = t.replace(/(\d+)\s*[Kk][Vv]/g, '$1kV');
+  t = t.replace(/(\d+)\s*[Kk][Vv]+/g, '$1kV');
+  t = t.replace(/(\d+)[oO]\s*[Kk][Vv]+/g, function(m, n) { return n + '0kV'; });
 
   
 
@@ -1518,6 +1544,7 @@ function autoFixText(text) {
   
 
   t = t.replace(/精细化飞训/g, '精细化飞巡');
+  t = t.replace(/三垮/g, '三跨');
 
   
 
@@ -1660,13 +1687,39 @@ function selectAndCopy(box, t) {
 
 function load() {
   try { const s = localStorage.getItem(KEY); if (s) entries = JSON.parse(s); } catch(e) { entries = []; }
-  
-
+  var changed = false;
+  var seen = {}, out = [];
   for (const e of entries) {
+    if (!e) continue;
     if (!('content' in e) && ('ywContent' in e || 'jxContent' in e)) {
       e.content = (e.ywContent || '') + (e.jxContent ? '；检修内容：' + e.jxContent : '');
+      changed = true;
+    }
+    // 历史单位改名兼容：输变电运检中心 -> 输电运检中心
+    if (e.unit === '输变电运检中心') {
+      e.unit = '输电运检中心';
+      e.id = 'e_' + e.date + '_' + e.unit.replace(/\s/g, '');
+      changed = true;
+    }
+    var filled = !!(e.content && e.content.trim()) || e.ywCount > 0 || e.jxCount > 0;
+    var key = e.date + '|' + e.unit;
+    if (!seen[key]) {
+      seen[key] = e;
+      out.push(e);
+    } else {
+      var old = seen[key];
+      var oldFilled = !!(old.content && old.content.trim()) || old.ywCount > 0 || old.jxCount > 0;
+      if (filled && (!oldFilled || (e.ts || 0) > (old.ts || 0))) {
+        var idx = out.indexOf(old);
+        if (idx >= 0) out[idx] = e;
+        seen[key] = e;
+      }
+      changed = true;
     }
   }
+  if (out.length !== entries.length) changed = true;
+  entries = out;
+  if (changed) { try { localStorage.setItem(KEY, JSON.stringify(entries)); } catch(e) {} }
 }
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(entries)); } catch(e) { toast('存储空间不足'); }
